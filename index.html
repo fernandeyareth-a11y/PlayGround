@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <title>Turbo Recolector</title>
+  <style>
+    :root { --ink:#071321; --cream:#fff8df; --yellow:#ffd51f; --orange:#ff8a24; --red:#ff4d3d; --cyan:#61d7d1; }
+    * { box-sizing:border-box; }
+    html,body { width:100%; height:100%; margin:0; overflow:hidden; font-family: "Trebuchet MS", Arial, sans-serif; background:#10202d; }
+    canvas { display:block; width:100%; height:100%; touch-action:none; }
+    .hud { position:fixed; inset:0 0 auto 0; z-index:5; display:flex; justify-content:space-between; align-items:flex-start; padding:max(14px, env(safe-area-inset-top)) 16px 0; pointer-events:none; color:white; text-shadow:0 2px 0 #13212c; }
+    .pill { min-height:48px; display:flex; align-items:center; gap:9px; background:rgba(7,19,33,.84); border:2px solid rgba(255,255,255,.16); border-radius:16px; padding:8px 12px; box-shadow:0 5px 0 rgba(0,0,0,.16); }
+    .label { font-size:11px; text-transform:uppercase; letter-spacing:1.4px; opacity:.72; }
+    .value { font-size:24px; font-weight:900; line-height:1; }
+    .coin { width:28px; height:28px; border-radius:50%; background:var(--yellow); border:3px solid #fff0a1; box-shadow:inset -4px -3px 0 #e09b16, 0 2px 0 #9b6812; color:#9b6812; font-size:15px; display:grid; place-items:center; }
+    .fuelWrap { width:130px; }
+    .fuelTop { display:flex; justify-content:space-between; align-items:center; width:100%; }
+    .bar { height:12px; background:#263948; border-radius:999px; border:2px solid #fff6; overflow:hidden; margin-top:5px; }
+    .fill { height:100%; width:100%; background:linear-gradient(90deg,#ffb12b,#fff06a); border-radius:999px; transition:width .12s linear; }
+    .controls { position:fixed; z-index:6; left:0; right:0; bottom:max(18px, env(safe-area-inset-bottom)); display:flex; justify-content:space-between; padding:0 18px; pointer-events:none; }
+    .control { pointer-events:auto; width:78px; height:78px; border:3px solid rgba(255,255,255,.9); border-radius:50%; background:rgba(7,19,33,.65); color:white; font-size:38px; font-weight:900; display:grid; place-items:center; box-shadow:0 7px 0 rgba(0,0,0,.18); user-select:none; -webkit-user-select:none; }
+    .control:active { transform:translateY(4px); box-shadow:0 3px 0 rgba(0,0,0,.18); }
+    .overlay { position:fixed; inset:0; z-index:10; display:flex; align-items:center; justify-content:center; background:rgba(5,18,28,.28); backdrop-filter:blur(3px); padding:20px; }
+    .overlay.hidden { display:none; }
+    .card { width:min(420px, 92vw); border:4px solid #fff; border-radius:28px; background:var(--cream); color:var(--ink); text-align:center; padding:26px 24px 22px; box-shadow:0 12px 0 rgba(7,19,33,.28),0 24px 50px rgba(0,0,0,.25); }
+    .badge { display:inline-block; background:var(--yellow); border:3px solid #e49b17; border-radius:999px; padding:7px 14px; font-size:12px; font-weight:900; letter-spacing:1.8px; text-transform:uppercase; transform:rotate(-2deg); }
+    h1 { margin:12px 0 8px; font-size:clamp(38px, 10vw, 62px); line-height:.86; letter-spacing:-3px; text-transform:uppercase; }
+    h1 span { color:var(--orange); }
+    .card p { margin:12px 0 18px; font-weight:800; color:#52616a; }
+    .stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:18px; }
+    .stat { background:white; border:2px solid #e4dcb9; border-radius:14px; padding:10px; }
+    .stat b { display:block; font-size:26px; }
+    .stat small { color:#7c817c; text-transform:uppercase; font-weight:900; }
+    button.start { width:100%; border:3px solid #b94920; border-radius:16px; background:linear-gradient(#ff9a32,#ff6f24); color:white; min-height:62px; font-size:22px; font-weight:900; text-transform:uppercase; letter-spacing:.5px; box-shadow:0 7px 0 #c64a20; cursor:pointer; }
+    button.start:active { transform:translateY(5px); box-shadow:0 2px 0 #c64a20; }
+    @media (hover:hover) and (pointer:fine) { .controls { display:none; } }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div class="hud">
+    <div class="pill"><div class="coin">$</div><div><div class="label">Monedas</div><div class="value" id="score">0</div></div></div>
+    <div class="pill fuelWrap"><div class="fuelTop"><div><div class="label">Gasolina</div></div><div class="value" id="distance">0m</div></div><div class="bar"><div class="fill" id="fuel"></div></div></div>
+  </div>
+  <div class="controls"><button class="control" id="left" aria-label="Izquierda">‹</button><button class="control" id="right" aria-label="Derecha">›</button></div>
+  <div class="overlay" id="overlay">
+    <div class="card">
+      <div class="badge" id="badge">Aventura de carretera</div>
+      <h1 id="title">Turbo <span>Rush</span></h1>
+      <p id="subtitle">Recoge monedas y gasolina.<br>¡No choques!</p>
+      <div class="stats" id="stats" style="display:none"><div class="stat"><small>Monedas</small><b id="finalCoins">0</b></div><div class="stat"><small>Distancia</small><b id="finalDistance">0m</b></div></div>
+      <button class="start" id="start">Tocar para conducir</button>
+    </div>
+  </div>
+<script>
+(() => {
+const canvas=document.getElementById('game'), ctx=canvas.getContext('2d');
+const scoreEl=document.getElementById('score'), fuelEl=document.getElementById('fuel'), distEl=document.getElementById('distance');
+const overlay=document.getElementById('overlay'), startBtn=document.getElementById('start'), title=document.getElementById('title'), subtitle=document.getElementById('subtitle'), badge=document.getElementById('badge'), stats=document.getElementById('stats');
+let W=0,H=0,DPR=1, running=false, last=0, time=0, score=0, distance=0, fuel=100, speed=330, shake=0;
+let player={lane:1,x:0,y:0,w:82,h:132}, objects=[]; 
+const lanes=[-1,0,1];
+function resize(){DPR=Math.min(devicePixelRatio||1,2); W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0); player.y=H-170-Math.min(25,H*.02);}
+addEventListener('resize',resize); resize();
+function roadX(lane){return W/2 + lane*(Math.min(W*.24,190));}
+function reset(){score=0;distance=0;fuel=100;speed=330;time=0;objects=[];player.lane=1;player.x=W/2;shake=0;running=true;overlay.classList.add('hidden');stats.style.display='none';last=performance.now();}
+startBtn.onclick=()=>reset();
+const keys={};addEventListener('keydown',e=>{if(['ArrowLeft','a','A'].includes(e.key)){e.prevent;keys.left=true;move(-1)}if(['ArrowRight','d','D'].includes(e.key)){e.prevent;keys.right=true;move(1)}if(!running&&(e.key==='Enter'||e.key===' '))reset();});
+addEventListener('keyup',e=>{if(['ArrowLeft','a','A'].includes(e.key))keys.left=false;if(['ArrowRight','d','D'].includes(e.key))keys.right=false;});
+let touchMove=true;
+function move(d){if(!running)return;player.lane=Math.max(0,Math.min(2,player.lane+d));}
+document.getElementById('left').onpointerdown=e=>{e.preventDefault();move(-1)};
+document.getElementById('right').onpointerdown=e=>{e.preventDefault();move(1)};
+let sx=0;canvas.addEventListener('pointerdown',e=>{sx=e.clientX});canvas.addEventListener('pointerup',e=>{if(running){const dx=e.clientX-sx;if(Math.abs(dx)>25)move(dx>0?1:-1)}});
+function spawn(){const r=Math.random(), lane=Math.floor(Math.random()*3);let type=r<.55?'coin':r<.72?'fuel':r<.78?'barrier':'car';objects.push({type,lane,x:roadX(lane),y:-100,w:type==='coin'?42:type==='fuel'?54:70,h:type==='coin'?42:type==='fuel'?58:110,spin:Math.random()*6.28});}
+function end(){running=false;document.getElementById('finalCoins').textContent=score;document.getElementById('finalDistance').textContent=Math.floor(distance)+'m';badge.textContent='Choque en la carretera';title.innerHTML='Fin del <span>viaje</span>';subtitle.textContent='Conduce con cuidado y vuelve a intentarlo';stats.style.display='grid';startBtn.textContent='Volver a conducir';overlay.classList.remove('hidden');}
+function update(dt){time+=dt;distance+=speed*dt/20;speed=Math.min(520,330+distance*.16);fuel-=dt*2.2;if(fuel<=0){fuel=0;end();} if(distance>0)distEl.textContent=Math.floor(distance)+'m';fuelEl.style.width=fuel+'%';
+  const tx=roadX(player.lane);player.x+=(tx-player.x)*Math.min(1,dt*12);
+  if(Math.random()<dt*(.75+(speed-330)/250))spawn();
+  for(let i=objects.length-1;i>=0;i--){const o=objects[i];o.y+=speed*dt*(o.type==='coin'||o.type==='fuel'?1:.92);o.spin+=dt*4;
+    if(o.type==='coin'||o.type==='fuel')o.x+=(roadX(o.lane)-o.x)*dt*2;
+    const px=player.x, py=player.y, pw=player.w*.68, ph=player.h*.78;
+    if(Math.abs(o.x-px)<(pw+o.w*.62)/2 && Math.abs(o.y-py)<(ph+o.h*.62)/2){
+      if(o.type==='coin'){score++;scoreEl.textContent=score;}
+      else if(o.type==='fuel'){fuel=Math.min(100,fuel+24);}
+      else {shake=12;end();}
+      objects.splice(i,1);continue;
+    }
+    if(o.y>H+130)objects.splice(i,1);
+  }
+  shake*=.86;
+}
+function roundedRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.closePath();}
+function drawBackground(){ctx.fillStyle='#74c78e';ctx.fillRect(0,0,W,H);ctx.fillStyle='#5db17b';for(let y=(-time*speed*.08)%90;y<H;y+=90){ctx.fillRect(0,y,W,18)}
+  const roadW=Math.min(W*.86,620), left=W/2-roadW/2;
+  ctx.fillStyle='#b09d7c';ctx.fillRect(left-25,0,roadW+50,H);
+  ctx.fillStyle='#3b4b55';ctx.fillRect(left,0,roadW,H);
+  ctx.fillStyle='#e9e3cb';ctx.fillRect(left-10,0,10,H);ctx.fillRect(left+roadW,0,10,H);
+  ctx.fillStyle='#f8cf57';ctx.fillRect(left+roadW*.2,0,5,H);ctx.fillRect(left+roadW*.8,0,5,H);
+  ctx.fillStyle='#fff5c8';for(let y=(time*speed*.55)%90-90;y<H;y+=90){ctx.fillRect(left+roadW*.33,y,7,45);ctx.fillRect(left+roadW*.66,y,7,45)}
+  ctx.fillStyle='#75806d';ctx.fillRect(0,0,Math.max(0,left-25),H);ctx.fillRect(left+roadW+25,0,Math.max(0,W-left-roadW-25),H);
+  ctx.fillStyle='#88b895';for(let i=0;i<12;i++){const x=(i*137)%W,y=(i*83+time*speed*.12)%H;ctx.beginPath();ctx.arc(x,y,12+(i%3)*5,0,7);ctx.fill();}
+}
+function drawCoin(o){ctx.save();ctx.translate(o.x,o.y);ctx.scale(.55+.45*Math.abs(Math.cos(o.spin)),1);ctx.fillStyle='#ffc928';ctx.beginPath();ctx.arc(0,0,o.w/2,0,7);ctx.fill();ctx.strokeStyle='#fff0a1';ctx.lineWidth=5;ctx.stroke();ctx.fillStyle='#b87917';ctx.font='900 22px Trebuchet MS';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('$',0,2);ctx.restore();}
+function drawFuel(o){ctx.save();ctx.translate(o.x,o.y);ctx.fillStyle='#fff';roundedRect(-27,-29,54,58,9);ctx.fill();ctx.fillStyle='#ffb52b';ctx.fillRect(-19,-20,38,40);ctx.fillStyle='#fff';ctx.fillRect(-8,-12,16,24);ctx.fillStyle='#e45a31';ctx.fillRect(-5,-9,10,18);ctx.restore();}
+function drawBarrier(o){ctx.save();ctx.translate(o.x,o.y);ctx.fillStyle='#b9c0bd';roundedRect(-35,-38,70,76,8);ctx.fill();ctx.fillStyle='#303a40';ctx.fillRect(-35,-38,70,76);ctx.fillStyle='#ff6347';for(let i=-2;i<3;i++){ctx.save();ctx.translate(i*28,0);ctx.rotate(-.55);ctx.fillRect(-10,-55,20,110);ctx.restore()}ctx.restore();}
+function drawCar(o){ctx.save();ctx.translate(o.x,o.y);ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.ellipse(0,42,38,12,0,0,7);ctx.fill();ctx.fillStyle='#d84d43';roundedRect(-34,-50,68,100,16);ctx.fill();ctx.fillStyle='#263743';roundedRect(-26,-25,52,35,10);ctx.fill();ctx.fillStyle='#dbeaed';ctx.fillRect(-20,-18,40,12);ctx.fillStyle='#ffdd53';ctx.fillRect(-27,-48,14,8);ctx.fillRect(13,-48,14,8);ctx.fillStyle='#20292d';ctx.fillRect(-38,-30,8,26);ctx.fillRect(30,-30,8,26);ctx.fillRect(-38,20,8,26);ctx.fillRect(30,20,8,26);ctx.restore();}
+function drawPlayer(){const x=player.x,y=player.y;ctx.save();ctx.translate(x,y);ctx.fillStyle='rgba(0,0,0,.28)';ctx.beginPath();ctx.ellipse(0,58,48,14,0,0,7);ctx.fill();ctx.fillStyle='#151e22';ctx.fillRect(-43,-32,12,30);ctx.fillRect(31,-32,12,30);ctx.fillRect(-43,20,12,30);ctx.fillRect(31,20,12,30);
+ctx.fillStyle='#ffd52a';roundedRect(-38,-58,76,116,18);ctx.fill();ctx.fillStyle='#f4b91d';ctx.fillRect(-31,-53,62,18);ctx.fillStyle='#263b46';roundedRect(-29,-28,58,48,12);ctx.fill();ctx.fillStyle='#85adb7';ctx.fillRect(-21,-22,42,26);
+ctx.fillStyle='#fff8b0';ctx.fillRect(-29,-55,16,8);ctx.fillRect(13,-55,16,8);ctx.fillStyle='#ef5b43';ctx.fillRect(-27,39,54,12);ctx.fillStyle='#fff';ctx.font='900 13px Trebuchet MS';ctx.textAlign='center';ctx.fillText('18',0,10);ctx.restore();}
+function draw(){drawBackground();ctx.save();if(shake)ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);objects.forEach(o=>{if(o.type==='coin')drawCoin(o);else if(o.type==='fuel')drawFuel(o);else if(o.type==='barrier')drawBarrier(o);else drawCar(o)});drawPlayer();ctx.restore();}
+function loop(now){const dt=Math.min(.033,(now-last)/1000||0);last=now;if(running)update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
